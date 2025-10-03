@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>iPad Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #0b1020; color: #e6eef8; font-family: sans-serif; margin:0; }
+    .container { display:grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; }
+    .card { background: rgba(255,255,255,0.03); border-radius:12px; padding:15px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+    .stocks { display:flex; gap:10px; }
+    .stock { background:#222; padding:10px; border-radius:10px; flex:1; text-align:center; }
+    iframe { border:0; width:100%; height:300px; border-radius:12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Electricity -->
+    <div class="card">
+      <h2>Electricity Price SE3</h2>
+      <p id="electricity-current">Loading...</p>
+      <canvas id="electricity-chart" height="200"></canvas>
+    </div>
+
+    <!-- Radar -->
+    <div class="card">
+      <h2>Weather Radar — Trosa</h2>
+      <iframe src="https://embed.windy.com/embed2.html?lat=58.896&lon=17.552&zoom=9&overlay=radar&level=surface&product=radar"></iframe>
+    </div>
+
+    <!-- Stocks -->
+    <div class="card" style="grid-column: span 2;">
+      <h2>Stocks</h2>
+      <div id="stocks" class="stocks"></div>
+    </div>
+  </div>
+
+  <script>
+    // ---------------- Electricity ----------------
+    async function fetchElectricity() {
+      try {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = String(now.getMonth()+1).padStart(2,'0');
+        const day = String(now.getDate()).padStart(2,'0');
+        const url = `https://www.elprisetjustnu.se/api/v1/prices/${year}/${month}-${day}_SE3.json`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("HTTP "+res.status);
+        const data = await res.json();
+        // find current interval
+        const current = data.find(item => {
+          const start = new Date(item.time_start);
+          const end = new Date(item.time_end);
+          return now >= start && now < end;
+        }) || data[data.length-1];
+        const priceOre = (current.SEK_per_kWh*100).toFixed(1);
+        document.getElementById("electricity-current").textContent = priceOre + " öre/kWh";
+
+        // Chart
+        const ctx = document.getElementById("electricity-chart").getContext("2d");
+        const labels = data.map(i=>new Date(i.time_start).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}));
+        const values = data.map(i=>(i.SEK_per_kWh*100).toFixed(1));
+        if (window.eChart) window.eChart.destroy();
+        window.eChart = new Chart(ctx, {
+          type:'line',
+          data:{ labels, datasets:[{label:'SE3 (öre/kWh)', data: values, borderColor:'#60a5fa', fill:false, pointRadius:0, tension:0.2 }] },
+          options:{ responsive:true, plugins:{legend:{display:false}}, scales:{x:{maxTicksLimit:12}, y:{beginAtZero:true}} }
+        });
+      } catch(e) {
+        console.error("Electricity error", e);
+        document.getElementById("electricity-current").textContent = "Error loading";
+      }
+    }
+
+    // refresh every 60 sec
+    fetchElectricity();
+    setInterval(fetchElectricity,60000);
+
+    // ---------------- Stocks ----------------
+    const FINNHUB_KEY = "d3g2649r01qqbh54to40d3g2649r01qqbh54to4g";
+    const tickers = ["INTC", "NVDA", "MSFT"];
+    async function fetchStocks() {
+      const stockContainer = document.getElementById("stocks");
+      stockContainer.innerHTML = "";
+      for (const ticker of tickers) {
+        try {
+          const res = await fetch(`https://finnhub.io/api/v1/quote?symbol=${ticker}&token=${FINNHUB_KEY}`);
+          const stock = await res.json();
+          const changeColor = stock.dp>0?"text-green-400":"text-red-400";
+          const div = document.createElement("div");
+          div.className = "stock";
+          div.innerHTML = `
+            <p class="font-bold">${ticker}</p>
+            <p class="text-lg">${stock.c}</p>
+            <p class="${changeColor}">${stock.dp.toFixed(2)}%</p>
+          `;
+          stockContainer.appendChild(div);
+        } catch(err){console.error("Stock fetch failed",err);}
+      }
+    }
+
+    fetchStocks();
+    setInterval(fetchStocks,2*60*1000);
+  </script>
+</body>
+</html>
